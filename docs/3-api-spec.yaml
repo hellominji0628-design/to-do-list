@@ -1,0 +1,809 @@
+openapi: 3.0.0
+info:
+  title: TodoList API
+  version: 1.0.0
+  description: 개인 할 일을 간단하게 관리할 수 있는 웹 애플리케이션 REST API
+  contact:
+    name: TodoList Support
+    email: support@todolist.app
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000/api
+    description: 개발 환경 (로컬)
+  - url: https://todo-backend.vercel.app/api
+    description: 프로덕션 환경 (Vercel 배포)
+
+tags:
+  - name: Auth
+    description: 인증 관련 엔드포인트 (회원가입, 로그인, 로그아웃)
+  - name: Tasks
+    description: 할 일 관리 관련 엔드포인트 (CRUD)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "JWT 액세스 토큰 (유효기간: 24시간, Authorization 헤더에 'Bearer {token}' 형식으로 포함)"
+
+  schemas:
+    # ===== User Related Schemas =====
+    User:
+      type: object
+      description: 사용자 정보
+      required:
+        - user_id
+        - email
+        - created_at
+      properties:
+        user_id:
+          type: integer
+          example: 1
+          description: 사용자 고유 ID
+        email:
+          type: string
+          format: email
+          example: user@example.com
+          description: 로그인 이메일
+        created_at:
+          type: string
+          format: date-time
+          example: "2024-06-22T09:00:00Z"
+          description: 계정 생성 시간 (ISO 8601)
+
+    SignUpRequest:
+      type: object
+      description: 회원가입 요청
+      required:
+        - email
+        - password
+        - passwordConfirm
+      properties:
+        email:
+          type: string
+          format: email
+          example: newuser@example.com
+          description: 로그인할 이메일 (고유해야 함)
+        password:
+          type: string
+          minLength: 8
+          example: "MySecure123!"
+          description: 비밀번호 (최소 8자 권장)
+        passwordConfirm:
+          type: string
+          example: "MySecure123!"
+          description: 비밀번호 확인 (password와 동일해야 함)
+
+    SignUpResponse:
+      type: object
+      description: 회원가입 성공 응답
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "회원가입 성공"
+        data:
+          type: object
+          properties:
+            user_id:
+              type: integer
+              example: 1
+            email:
+              type: string
+              example: newuser@example.com
+            created_at:
+              type: string
+              format: date-time
+              example: "2024-06-22T10:00:00Z"
+
+    LoginRequest:
+      type: object
+      description: 로그인 요청
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+          description: 로그인 이메일
+        password:
+          type: string
+          example: "MySecure123!"
+          description: 비밀번호
+
+    LoginResponse:
+      type: object
+      description: 로그인 성공 응답 (JWT 토큰 포함)
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "로그인 성공"
+        data:
+          type: object
+          required:
+            - user_id
+            - email
+            - access_token
+            - token_type
+          properties:
+            user_id:
+              type: integer
+              example: 1
+            email:
+              type: string
+              format: email
+              example: user@example.com
+            access_token:
+              type: string
+              example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJpYXQiOjE3MTk1MDk2MDAsImV4cCI6MTcxOTU5NjAwMH0.SIGNATURE"
+              description: "JWT Bearer 토큰 (유효기간: 24시간)"
+            token_type:
+              type: string
+              enum:
+                - Bearer
+              example: Bearer
+              description: "토큰 타입 (항상 Bearer)"
+
+    # ===== Task Related Schemas =====
+    Task:
+      type: object
+      description: 할 일 정보
+      required:
+        - task_id
+        - user_id
+        - title
+        - status
+        - created_at
+        - updated_at
+      properties:
+        task_id:
+          type: integer
+          example: 1
+          description: 할 일 고유 ID
+        user_id:
+          type: integer
+          example: 1
+          description: 할 일 소유자 (사용자 ID)
+        title:
+          type: string
+          maxLength: 255
+          example: "프로젝트 A 완료하기"
+          description: 할 일 제목 (1~255자)
+        status:
+          type: string
+          enum:
+            - TO_DO
+            - DONE
+          example: TO_DO
+          description: "할 일 상태: TO_DO(미완료) 또는 DONE(완료)"
+        completed_date:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+          description: "완료 시간 (미완료 시 null, 완료 시 ISO 8601 타임스탬프)"
+        created_at:
+          type: string
+          format: date-time
+          example: "2024-06-22T09:00:00Z"
+          description: 할 일 생성 시간
+        updated_at:
+          type: string
+          format: date-time
+          example: "2024-06-22T09:00:00Z"
+          description: 할 일 마지막 수정 시간
+
+    CreateTaskRequest:
+      type: object
+      description: 할 일 추가 요청
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: "새로운 작업 항목"
+          description: 할 일 제목
+
+    UpdateTaskRequest:
+      type: object
+      description: 할 일 상태 변경 요청
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - TO_DO
+            - DONE
+          example: DONE
+          description: "변경할 할 일 상태"
+
+    TaskListResponse:
+      type: object
+      description: 할 일 목록 조회 응답
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+          description: 할 일 배열
+        count:
+          type: integer
+          example: 5
+          description: 할 일 총 개수
+
+    # ===== Error Schemas =====
+    ErrorResponse:
+      type: object
+      description: 에러 응답
+      required:
+        - success
+        - message
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          description: 에러 메시지
+        code:
+          type: string
+          description: 에러 코드 (선택사항)
+
+    ValidationError:
+      type: object
+      description: 입력 검증 에러
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: "입력 검증 실패"
+        errors:
+          type: object
+          example:
+            email: "유효한 이메일 형식이 아닙니다"
+            password: "비밀번호는 최소 8자 이상이어야 합니다"
+
+    # ===== Success Response Wrappers =====
+    SuccessResponse:
+      type: object
+      description: 성공 응답
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+
+paths:
+  # ===== Auth Paths =====
+  /auth/signup:
+    post:
+      tags:
+        - Auth
+      summary: 회원가입
+      description: 새로운 사용자 계정을 생성합니다. 이메일은 고유해야 하며, 비밀번호는 bcrypt로 암호화되어 저장됩니다.
+      operationId: signup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUpRequest'
+            examples:
+              success:
+                summary: 성공 예시
+                value:
+                  email: newuser@example.com
+                  password: "MySecure123!"
+                  passwordConfirm: "MySecure123!"
+      responses:
+        '201':
+          description: 회원가입 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignUpResponse'
+              examples:
+                success:
+                  summary: 회원가입 성공
+                  value:
+                    success: true
+                    message: "회원가입 성공"
+                    data:
+                      user_id: 1
+                      email: newuser@example.com
+                      created_at: "2024-06-22T10:00:00Z"
+        '400':
+          description: 입력 검증 실패 (이메일 중복, 비밀번호 불일치, 형식 오류)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                duplicate_email:
+                  summary: 이메일 중복
+                  value:
+                    success: false
+                    message: "이미 등록된 이메일입니다"
+                    code: "DUPLICATE_EMAIL"
+                password_mismatch:
+                  summary: 비밀번호 불일치
+                  value:
+                    success: false
+                    message: "비밀번호가 일치하지 않습니다"
+                    code: "PASSWORD_MISMATCH"
+        '500':
+          description: 서버 오류 (데이터베이스 오류 등)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "데이터베이스 오류가 발생했습니다"
+
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      summary: 로그인
+      description: 이메일과 비밀번호로 인증하여 JWT 액세스 토큰을 발급받습니다. 토큰은 24시간 유효하며, Authorization 헤더에 포함하여 인증이 필요한 API를 호출할 때 사용합니다.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              success:
+                summary: 성공 예시
+                value:
+                  email: user@example.com
+                  password: "MySecure123!"
+      responses:
+        '200':
+          description: 로그인 성공 (JWT 토큰 발급)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                success:
+                  summary: 로그인 성공
+                  value:
+                    success: true
+                    message: "로그인 성공"
+                    data:
+                      user_id: 1
+                      email: user@example.com
+                      access_token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                      token_type: Bearer
+        '400':
+          description: 입력 검증 실패 (필수 필드 누락)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 로그인 실패 (이메일 또는 비밀번호 오류)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalid_credentials:
+                  summary: 잘못된 자격증명
+                  value:
+                    success: false
+                    message: "이메일 또는 비밀번호가 잘못되었습니다"
+                    code: "INVALID_CREDENTIALS"
+        '500':
+          description: 서버 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/me:
+    get:
+      tags:
+        - Auth
+      summary: 현재 로그인한 사용자 정보 조회
+      description: JWT 토큰으로 인증된 현재 사용자의 정보를 조회합니다.
+      operationId: getCurrentUser
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 사용자 정보 조회 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+              example:
+                success: true
+                data:
+                  user_id: 1
+                  email: user@example.com
+                  created_at: "2024-06-22T09:00:00Z"
+        '401':
+          description: 인증 실패 (JWT 토큰 없음, 만료됨, 또는 유효하지 않음)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                no_token:
+                  summary: JWT 토큰 없음
+                  value:
+                    success: false
+                    message: "인증이 필요합니다"
+                    code: "NO_TOKEN"
+                token_expired:
+                  summary: 토큰 만료
+                  value:
+                    success: false
+                    message: "토큰이 만료되었습니다"
+                    code: "TOKEN_EXPIRED"
+
+  /auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: 로그아웃
+      description: 로그아웃 요청입니다. 클라이언트에서 저장한 JWT 토큰을 삭제하면 됩니다. 서버는 토큰 블랙리스트를 유지할 수도 있습니다.
+      operationId: logout
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 로그아웃 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+              example:
+                success: true
+                message: "로그아웃되었습니다"
+        '401':
+          description: 인증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ===== Task Paths =====
+  /tasks:
+    get:
+      tags:
+        - Tasks
+      summary: 할 일 목록 조회
+      description: 현재 로그인한 사용자의 모든 할 일을 조회합니다. 생성 시간 역순(최신순)으로 정렬됩니다. 인증이 필수입니다.
+      operationId: listTasks
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 할 일 목록 조회 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+              examples:
+                empty_list:
+                  summary: 할 일이 없는 경우
+                  value:
+                    success: true
+                    data: []
+                    count: 0
+                with_tasks:
+                  summary: 할 일이 있는 경우
+                  value:
+                    success: true
+                    data:
+                      - task_id: 1
+                        user_id: 1
+                        title: "프로젝트 A 완료"
+                        status: TO_DO
+                        completed_date: null
+                        created_at: "2024-06-22T09:00:00Z"
+                        updated_at: "2024-06-22T09:00:00Z"
+                      - task_id: 2
+                        user_id: 1
+                        title: "버그 수정"
+                        status: DONE
+                        completed_date: "2024-06-22T10:30:00Z"
+                        created_at: "2024-06-21T15:00:00Z"
+                        updated_at: "2024-06-22T10:30:00Z"
+                    count: 2
+        '401':
+          description: 인증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 서버 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Tasks
+      summary: 할 일 추가
+      description: 새로운 할 일을 추가합니다. 제목은 1자 이상 255자 이하여야 하며, 초기 상태는 TO_DO입니다. 인증이 필수입니다.
+      operationId: createTask
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            examples:
+              simple:
+                summary: 간단한 할 일
+                value:
+                  title: "새로운 작업"
+              detailed:
+                summary: 상세한 할 일
+                value:
+                  title: "프로젝트 A의 UI 디자인 완성하고 리뷰 요청"
+      responses:
+        '201':
+          description: 할 일 추가 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "할 일이 추가되었습니다"
+                  data:
+                    $ref: '#/components/schemas/Task'
+              example:
+                success: true
+                message: "할 일이 추가되었습니다"
+                data:
+                  task_id: 3
+                  user_id: 1
+                  title: "새로운 작업"
+                  status: TO_DO
+                  completed_date: null
+                  created_at: "2024-06-22T11:00:00Z"
+                  updated_at: "2024-06-22T11:00:00Z"
+        '400':
+          description: 입력 검증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                empty_title:
+                  summary: 제목이 비어있음
+                  value:
+                    success: false
+                    message: "입력 검증 실패"
+                    errors:
+                      title: "제목은 필수입니다"
+                too_long:
+                  summary: 제목이 너무 김
+                  value:
+                    success: false
+                    message: "입력 검증 실패"
+                    errors:
+                      title: "제목은 255자 이하여야 합니다"
+        '401':
+          description: 인증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 서버 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tasks/{id}:
+    patch:
+      tags:
+        - Tasks
+      summary: 할 일 상태 변경
+      description: 할 일의 상태를 TO_DO 또는 DONE으로 변경합니다. DONE으로 변경 시 completed_date에 현재 시간이 기록됩니다. 자신의 할 일만 변경 가능합니다(403 Forbidden).
+      operationId: updateTask
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 할 일 ID
+          schema:
+            type: integer
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+            examples:
+              mark_done:
+                summary: 완료로 표시
+                value:
+                  status: DONE
+              mark_todo:
+                summary: 미완료로 되돌리기
+                value:
+                  status: TO_DO
+      responses:
+        '200':
+          description: 할 일 상태 변경 성공
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "할 일이 업데이트되었습니다"
+                  data:
+                    $ref: '#/components/schemas/Task'
+              examples:
+                mark_done:
+                  summary: 완료로 변경된 경우
+                  value:
+                    success: true
+                    message: "할 일이 업데이트되었습니다"
+                    data:
+                      task_id: 1
+                      user_id: 1
+                      title: "프로젝트 A 완료"
+                      status: DONE
+                      completed_date: "2024-06-22T11:05:00Z"
+                      created_at: "2024-06-22T09:00:00Z"
+                      updated_at: "2024-06-22T11:05:00Z"
+        '400':
+          description: 입력 검증 실패 (잘못된 status 값)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                success: false
+                message: "입력 검증 실패"
+                errors:
+                  status: "status는 TO_DO 또는 DONE이어야 합니다"
+        '401':
+          description: 인증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 권한 없음 (다른 사용자의 할 일)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "이 할 일에 접근할 수 없습니다"
+                code: "FORBIDDEN"
+        '404':
+          description: 할 일을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "해당 할 일을 찾을 수 없습니다"
+                code: "NOT_FOUND"
+        '500':
+          description: 서버 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Tasks
+      summary: 할 일 삭제
+      description: 할 일을 삭제합니다. 삭제된 할 일은 복구할 수 없습니다(하드 삭제). 자신의 할 일만 삭제 가능합니다(403 Forbidden).
+      operationId: deleteTask
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 할 일 ID
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: 할 일 삭제 성공
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+              example:
+                success: true
+                message: "할 일이 삭제되었습니다"
+        '401':
+          description: 인증 실패
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 권한 없음 (다른 사용자의 할 일)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "이 할 일에 접근할 수 없습니다"
+                code: "FORBIDDEN"
+        '404':
+          description: 할 일을 찾을 수 없음
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: "해당 할 일을 찾을 수 없습니다"
+                code: "NOT_FOUND"
+        '500':
+          description: 서버 오류
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+# Global security (인증이 필요한 기본 설정) - 선택사항
+# security:
+#   - BearerAuth: []
